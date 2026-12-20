@@ -1,0 +1,1075 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>단어 시험 채점기 (Gemini)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gaegu:wght@700&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f2f5f3,#0d1411);--card:light-dark(#fff,#16201b);--ink:light-dark(#14201a,#e6eee9);--mute:light-dark(#5b6b63,#9fb0a7);--line:light-dark(#dce4df,#28352e);--board:#1d4a3a;--board2:#173c2f;--pen:light-dark(#d52d27,#ff5a4f);--warn:light-dark(#b86e00,#f2b33d);--chalk:#f4f7f2}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--pen);outline-offset:2px}
+.wrap{max-width:760px;margin:0 auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--board);color:var(--chalk);padding:28px 0 22px}
+header h1{font-size:clamp(30px,7vw,44px);line-height:1.05;margin:0 0 8px;font-weight:700}
+header p{margin:0 0 20px;color:#c9dbd1;max-width:36em}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--board2);padding:6px;border-radius:14px}
+.seg button{border:0;border-radius:10px;min-height:52px;padding:8px 10px;background:transparent;color:#cfe0d6;text-align:left;line-height:1.3}
+.seg button b{display:block;font-size:16px;color:var(--chalk)}
+.seg button span{font-size:13px}
+.seg button[aria-pressed=true]{background:var(--chalk);color:#2f4a3e}
+.seg button[aria-pressed=true] b{color:var(--board)}
+</style>
+<header>
+  <div class="wrap">
+    <h1>단어 시험 채점기</h1>
+    <p>시험지 사진을 올리면 Gemini가 아이들 손글씨를 읽고 빨간 펜으로 채점해요.</p>
+    <div class="seg" role="group" aria-label="채점 방식">
+      <button id="m-key" aria-pressed="true"><b>정답지 대조</b><span>정답지와 비교해서 채점</span></button>
+      <button id="m-direct" aria-pressed="false"><b>직접 채점</b><span>뜻·철자가 맞는지 판단</span></button>
+    </div>
+  </div>
+</header>
+
+<style>
+main{padding:20px 0 60px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}
+.box h2{font-size:18px;margin:0 0 4px}
+.box .hint{color:var(--mute);font-size:14px;margin:0 0 14px}
+.notice{border-left:4px solid var(--warn);padding:10px 14px;background:var(--card);border-radius:8px;margin-bottom:16px;font-size:15px}
+.drop{display:flex;align-items:center;justify-content:center;gap:10px;min-height:64px;border:2px dashed var(--line);border-radius:12px;padding:12px;text-align:center;cursor:pointer;font-weight:600}
+.drop:hover,.drop.over{border-color:var(--board);background:light-dark(#eaf2ed,#18261f)}
+.drop input{position:absolute;width:1px;height:1px;opacity:0}
+textarea{width:100%;min-height:150px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);font-size:16px;line-height:1.5;resize:vertical}
+.keyrow{display:flex;gap:12px;align-items:center;margin:12px 0}
+.keyrow img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.btn{border:0;border-radius:10px;min-height:44px;padding:10px 16px;background:var(--board);color:var(--chalk);font-weight:600}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn:disabled{opacity:.45;cursor:default}
+.opts{display:grid;gap:10px}
+.opts label{display:flex;gap:10px;align-items:flex-start;font-size:15px}
+.opts input[type=checkbox]{width:20px;height:20px;margin-top:2px;accent-color:var(--board);flex:none}
+select{border:1px solid var(--line);border-radius:10px;min-height:44px;padding:8px 10px;background:var(--bg);font-size:16px;width:100%}
+.lbl{font-size:14px;font-weight:600;margin:0 0 6px;display:block}
+[hidden]{display:none!important}
+.row{display:flex;gap:8px;align-items:center}
+.row select,.row input{flex:1}
+#keyname,.field{border:1px solid var(--line);border-radius:10px;min-height:44px;padding:8px 10px;background:var(--bg);font-size:16px}
+.btn.warn{color:var(--pen);border-color:var(--pen)}
+.btn.small{min-height:40px;padding:6px 12px;font-size:14px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+details#bookbox{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:14px}
+details#bookbox summary{font-weight:600;cursor:pointer;min-height:28px}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--board);transition:width .3s}
+.blog{margin:8px 0 0;padding-left:1.2em;font-size:14px;color:var(--mute);max-height:220px;overflow:auto}
+.blog b{color:var(--ink)}
+</style>
+<main class="wrap">
+  <div id="nosample" class="notice" hidden></div>
+  <style>
+  #gem summary{cursor:pointer;min-height:28px;font-size:18px}
+  #gem summary span{font-size:14px;color:var(--mute);font-weight:400}
+  #gem .chk{display:flex;gap:10px;align-items:center;margin:10px 0;font-size:15px}
+  #gem .chk input{width:20px;height:20px;accent-color:var(--board)}
+  </style>
+  <details class="box" id="gem" open>
+    <summary><b>Gemini API 키</b> <span id="gemstat"></span></summary>
+    <p class="hint" style="margin-top:10px">Google AI Studio(aistudio.google.com)에서 받은 API 키를 넣고 확인을 눌러 주세요. 키는 Google 서버로만 보내지고, 이 파일 안에는 저장되지 않아요.</p>
+    <div class="row"><input id="gkey" type="password" class="field" placeholder="AIza…" autocomplete="off" aria-label="Gemini API 키"><button class="btn" id="gcheck">확인</button></div>
+    <label class="chk"><input type="checkbox" id="gremember"> 이 브라우저에 키 기억하기</label>
+    <label class="lbl" for="gmodel">모델</label>
+    <select id="gmodel"></select>
+    <p class="hint" id="gmsg" style="margin:8px 0 0"></p>
+  </details>
+
+  <section class="box" id="keybox">
+    <h2>① 정답지</h2>
+    <p class="hint">저장해 둔 교재에서 유닛을 고르거나, 사진·PDF를 올리고 읽기를 누르거나, 아래 칸에 직접 적어도 돼요.</p>
+    <div id="lib" hidden style="margin-bottom:16px">
+      <div class="two">
+        <div><label class="lbl" for="booksel">교재</label><select id="booksel"></select></div>
+        <div><label class="lbl" for="unitsel">유닛</label><select id="unitsel" disabled><option value="">교재를 먼저 고르세요</option></select></div>
+      </div>
+      <div class="row" style="margin-top:8px;justify-content:flex-end;flex-wrap:wrap"><button class="btn ghost small" id="libout">저장함 파일로 백업</button><label class="btn ghost small" style="display:inline-flex;align-items:center;cursor:pointer">백업 불러오기<input type="file" id="libin" accept=".json,application/json" hidden></label><button class="btn ghost small" id="unitdel" disabled>유닛 삭제</button><button class="btn ghost small" id="bookdel" disabled>교재 삭제</button></div>
+    </div>
+
+    <details id="bookbox" hidden>
+      <summary>교재 정답지 한 권 통째로 저장하기</summary>
+      <p class="hint" style="margin-top:10px">정답지 PDF를 올리면 한 쪽씩 읽으면서 유닛 제목을 찾아 유닛별로 나눠 저장해요. 60쪽이면 10분쯤 걸리고 쪽마다 API 요청이 한 번씩 나가요. 무료 등급은 분당 요청 수가 적어서 더 오래 걸릴 수 있어요. 읽는 동안 이 화면을 켜 두세요. 중간에 멈추면 같은 PDF와 같은 교재 이름으로 다시 올렸을 때 멈춘 곳부터 이어서 읽어요.</p>
+      <label class="drop" id="bookdrop">교재 정답지 PDF 올리기
+        <input type="file" id="bookfile" accept="application/pdf,.pdf">
+      </label>
+      <div id="bookjob" hidden style="margin-top:12px">
+        <label class="lbl" for="bookname">교재 이름</label>
+        <div class="row"><input id="bookname" class="field" placeholder="예: Reading for Voca B"><button class="btn" id="bookgo">나눠서 저장</button></div>
+        <div class="bar" style="margin-top:12px"><i id="bookbar"></i></div>
+        <p id="bookstat" class="hint" style="margin:8px 0 0"></p>
+        <ol id="booklog" class="blog"></ol>
+      </div>
+    </details>
+
+    <label class="drop" id="keydrop">유닛 하나 정답지 사진 또는 PDF 올리기
+      <input type="file" id="keyfile" accept="image/*,application/pdf,.pdf">
+    </label>
+    <div class="keyrow" id="keyrow" hidden>
+      <img id="keythumb" alt="정답지 미리보기">
+      <button class="btn" id="keyread">정답지 읽기</button>
+      <span id="keystat" class="hint" style="margin:0"></span>
+    </div>
+    <label class="lbl" for="key" style="margin-top:12px">정답 목록</label>
+    <textarea id="key" placeholder="1. apple = 사과&#10;2. borrow = 빌리다&#10;3. 용감한 = brave"></textarea>
+    <div class="row" id="saverow" hidden style="margin-top:10px"><input id="keyname" placeholder="이름 예: Reading for Voca B Unit 3" aria-label="저장할 정답지 이름"><button class="btn" id="keysave" disabled>저장</button></div>
+    <p id="libstat" class="hint" style="margin:8px 0 0"></p>
+  </section>
+
+  <section class="box">
+    <h2 id="sheets-h">① 학생 시험지</h2>
+    <p class="hint">여러 장을 한꺼번에 올릴 수 있어요. 한 장에 학생 한 명씩. 스캔한 PDF는 한 쪽이 학생 한 명이에요.</p>
+    <label class="drop" id="drop">시험지 사진 또는 PDF 올리기 (여러 장 가능)
+      <input type="file" id="files" accept="image/*,application/pdf,.pdf" multiple>
+    </label>
+  </section>
+
+  <section class="box">
+    <h2 id="opts-h">② 채점 기준</h2>
+    <div class="opts">
+      <div>
+        <label class="lbl" for="o-type" style="display:block">문항 유형</label>
+        <select id="o-type">
+          <option value="auto">사진 보고 알아서 판단</option>
+          <option value="e2k">영어 단어 보고 우리말 뜻 쓰기</option>
+          <option value="k2e">우리말 뜻 보고 영어 철자 쓰기</option>
+          <option value="mix">두 가지가 섞여 있음</option>
+        </select>
+      </div>
+      <label><input type="checkbox" id="o-illeg"> 글씨를 알아보기 어려운 답은 바로 오답 처리 (확인 필요로 남기지 않음)</label>
+      <label><input type="checkbox" id="o-spell" checked> 영어 철자는 한 글자만 틀려도 오답</label>
+      <div>
+        <label class="lbl" for="o-mean" style="display:block">뜻이 여러 개인 단어 (다의어)</label>
+        <select id="o-mean">
+          <option value="one">뜻 하나만 써도 정답</option>
+          <option value="two">서로 다른 뜻을 2개 이상 써야 정답</option>
+        </select>
+      </div>
+      <label id="syn-l"><input type="checkbox" id="o-syn" checked> 뜻이 같으면 다른 표현도 정답 (예: 빌리다 / 꾸다)</label>
+      <label id="extra-l" hidden><input type="checkbox" id="o-extra"> 정답지에 없는 뜻이라도 맞는 뜻이면 정답</label>
+    </div>
+  </section>
+
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 20px">
+    <button class="btn" id="go" style="flex:1 1 200px;min-height:52px;font-size:17px">채점하기</button>
+    <button class="btn ghost" id="copy" hidden>결과 복사</button>
+  </div>
+
+  <style>
+  .summary{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 10px;color:var(--mute);font-size:14px}
+  .sheet{background:var(--card);border:1px solid var(--line);border-radius:16px;margin-bottom:14px;overflow:hidden}
+  .top{display:grid;grid-template-columns:64px minmax(0,1fr) auto 36px;gap:12px;align-items:center;padding:12px}
+  .top img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in}
+  .big{display:block;width:100%;border-top:1px solid var(--line)}
+  .nm{width:100%;border:0;border-bottom:1px solid var(--line);background:transparent;font-size:17px;font-weight:600;padding:4px 0;border-radius:0}
+  .st{font-size:13px;color:var(--mute);margin-top:4px}
+  .st.err{color:var(--pen)}
+  .score{font-family:Gaegu,cursive;color:var(--pen);font-size:30px;line-height:1;white-space:nowrap}
+  .score small{font-size:20px}
+  .x{border:0;background:transparent;font-size:24px;color:var(--mute);width:36px;height:44px}
+  .spin{display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--board);border-radius:50%;animation:sp 0.8s linear infinite;vertical-align:-1px;margin-right:6px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .items{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+  .items li{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+  .items li:last-child{border-bottom:0}
+  .mark{width:48px;height:48px;border:0;background:transparent;padding:0;display:grid;place-items:center}
+  .mark svg{width:44px;height:44px;overflow:visible}
+  .q{font-size:14px;color:var(--mute)}
+  .no{display:inline-block;min-width:1.6em;font-weight:600;color:var(--ink)}
+  .a{font-size:18px;font-weight:600;overflow-wrap:anywhere}
+  .a i{font-weight:400;color:var(--mute)}
+  .r{font-family:Gaegu,cursive;color:var(--pen);font-size:20px;line-height:1.2}
+  .n{font-size:13px;color:var(--mute)}
+  li.unsure{background:light-dark(#fff8e8,#231d0f)}
+  .foot{display:flex;gap:8px;flex-wrap:wrap;padding:10px 12px;border-top:1px solid var(--line)}
+  </style>
+  <div id="summary" class="summary" hidden></div>
+  <style>
+  .exp{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:14px}
+  .exp .btn{flex:1 1 150px}
+  .exp p{flex:1 1 100%;margin:0;font-size:14px;color:var(--mute)}
+  .exp p:empty{display:none}
+  </style>
+  <div id="exp" class="exp" hidden>
+    <button class="btn" id="pdf">채점 결과 PDF</button>
+    <button class="btn ghost" id="xls">오답만 엑셀로</button>
+    <p id="expnote"></p>
+  </div>
+  <div id="list"></div>
+  <p class="hint" id="tip" hidden style="color:var(--mute);font-size:14px">빨간 표시를 누르면 ⭕ → ✕ → ? 순서로 바뀌어요. 노란 줄(?)은 글씨가 애매한 문항이니 직접 확인해 주세요.</p>
+</main>
+
+<script>
+/* ── Gemini 버전: claude.use(...) 자리에 들어가는 대체 기능 ── */
+{
+const LS={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{}}};
+let memKey='';
+const getKey=()=>memKey||LS.get('wg-gkey')||'';
+const getModel=()=>LS.get('wg-gmodel')||'gemini-3.8-flash';
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const b64=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(b)});
+const API='https://generativelanguage.googleapis.com/v1beta/';
+async function gemini(prompt,images){
+  const key=getKey();
+  if(!key)throw {code:'no_key',message:'위쪽에 Gemini API 키를 먼저 넣어 주세요.'};
+  const parts=[{text:prompt}];
+  for(const b of images||[])parts.push({inline_data:{mime_type:'image/jpeg',data:await b64(b)}});
+  const body=JSON.stringify({contents:[{role:'user',parts}],generationConfig:{responseMimeType:'application/json',temperature:0}});
+  for(let t=0;;t++){
+    let r;
+    try{r=await fetch(`${API}models/${encodeURIComponent(getModel())}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body})}
+    catch{throw {code:'network',message:'인터넷 연결을 확인해 주세요.'}}
+    if(r.status===429||r.status===503){
+      if(t<3){await sleep((t+1)*15000);continue}
+      throw {code:'rate_limited',message:'요청 한도'};
+    }
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok){
+      const m=String(j.error?.message||r.status);
+      if(r.status===401||r.status===403||/api key/i.test(m))throw {code:'bad_key',message:'API 키가 맞지 않거나 권한이 없어요.'};
+      if(r.status===404)throw {code:'bad_model',message:`모델(${getModel()})을 쓸 수 없어요. 위에서 다른 모델을 골라 주세요.`};
+      throw {code:'api',message:m};
+    }
+    const c=j.candidates?.[0];
+    const txt=(c?.content?.parts||[]).filter(p=>!p.thought&&p.text).map(p=>p.text).join('');
+    if(!txt)throw {code:'empty',message:c?.finishReason==='SAFETY'||j.promptFeedback?.blockReason?'안전 필터에 걸려 답을 받지 못했어요.':'빈 답이 왔어요. 다시 해 주세요.'};
+    return txt;
+  }
+}
+function parseJSON(t){
+  t=t.trim().replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,'');
+  try{return JSON.parse(t)}catch{}
+  const a=t.indexOf('{'),b=t.lastIndexOf('}');
+  if(a>=0&&b>a)try{return JSON.parse(t.slice(a,b+1))}catch{}
+  throw {code:'parse',message:'답을 해석하지 못했어요. 다시 해 주세요.'};
+}
+const sample={json:async(p,o={})=>parseJSON(await gemini(p,o.images)),limits:async()=>({images:true})};
+
+/* 정답지 저장함: 이 브라우저(localStorage)에 보관 */
+const db=(()=>{
+  let data={};try{data=JSON.parse(LS.get('wg-db')||'{}')||{}}catch{}
+  const ls={};
+  const snap=col=>({docs:Object.entries(data[col]||{}).map(([id,v])=>({id,data:()=>v})),metadata:{fromCache:false}});
+  const emit=col=>(ls[col]||[]).forEach(cb=>cb(snap(col)));
+  const save=()=>{localStorage.setItem('wg-db',JSON.stringify(data))};
+  return {
+    collection:col=>({onSnapshot(cb){(ls[col]??=[]).push(cb);setTimeout(()=>cb(snap(col)));return()=>{}}}),
+    doc:path=>{const [col,id]=path.split('/');return {
+      async set(v){const old=JSON.stringify(data);(data[col]??={})[id]=JSON.parse(JSON.stringify(v));try{save()}catch(e){data=JSON.parse(old);throw {message:'브라우저 저장 공간이 꽉 찼어요.'}}emit(col)},
+      async delete(){if(data[col])delete data[col][id];try{save()}catch{}emit(col)}}},
+    _all:()=>JSON.parse(JSON.stringify(data)),
+    _merge:d=>{for(const [col,docs] of Object.entries(d||{}))if(docs&&typeof docs==='object')Object.assign(data[col]??={},docs);save();Object.keys(ls).forEach(emit)}
+  };
+})();
+
+const downloads={save:async({filename,data})=>{
+  const blob=data instanceof Blob?data:new Blob([data]);
+  const u=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(u),60000);
+  return {status:'saved'};
+}};
+
+const caps={sample,db,downloads};
+window.claude={use:async n=>caps[n]??null};
+window.__gem={getKey,getModel,setKey:(k,remember)=>{memKey=k;LS.set('wg-gkey',remember&&k?k:null);LS.set('wg-remember',remember?'1':null)},setModel:m=>LS.set('wg-gmodel',m),remember:()=>LS.get('wg-remember')==='1',API,db};
+}
+</script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let sample=null,canImg=false,mode='key',busy=false,keyBlobs=[],keyText='',seq=0,pdfLib=null;
+const sheets=[];
+
+/* Claude 연결 */
+const ns=$('#nosample');
+if(!window.claude?.use){ns.hidden=false;ns.textContent='이 화면에서는 글씨 인식을 쓸 수 없어요. claude.ai에서 이 페이지를 열어 주세요.'}
+else window.claude.use('sample').then(async s=>{
+  sample=s;
+  if(!s){ns.hidden=false;ns.textContent='지금은 Claude에게 채점을 맡길 수 없어요. claude.ai에 로그인한 상태로 이 페이지를 열어 주세요.';return}
+  try{canImg=!!(await s.limits()).images}catch{canImg=true}
+  if(!canImg){ns.hidden=false;ns.textContent='이 계정에서는 사진 인식이 지원되지 않아요.'}
+  upd();updBook();
+});
+
+/* 사진 줄이기 */
+async function shrink(file,max=2000){
+  const url=URL.createObjectURL(file);
+  const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url});
+  const k=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));
+  const c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
+  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.88));
+  return {blob,url};
+}
+
+/* PDF → 쪽별 사진 + 글자 */
+const isPdf=f=>f.type==='application/pdf'||/\.pdf$/i.test(f.name);
+function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
+async function getPdf(){
+  if(pdfLib)return pdfLib;
+  const b='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+  await loadScript(b+'pdf.worker.min.js');
+  await loadScript(b+'pdf.min.js');
+  return pdfLib=window.pdfjsLib;
+}
+async function openPdf(file){
+  const lib=await getPdf();
+  return lib.getDocument({data:await file.arrayBuffer(),isEvalSupported:false}).promise;
+}
+async function renderPage(doc,i,max=2000,keepUrl=true){
+  const pg=await doc.getPage(i);
+  let text='';
+  try{const tc=await pg.getTextContent();text=tc.items.map(t=>t.str+(t.hasEOL?'\n':' ')).join('').trim()}catch{}
+  const v0=pg.getViewport({scale:1});
+  const vp=pg.getViewport({scale:Math.min(3,max/Math.max(v0.width,v0.height))});
+  const c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+  await pg.render({canvasContext:g,viewport:vp}).promise;
+  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));
+  c.width=c.height=0;pg.cleanup();
+  return {blob,url:keepUrl?URL.createObjectURL(blob):'',text};
+}
+async function pdfPages(file,maxPages){
+  const doc=await openPdf(file);
+  const pages=[],n=Math.min(doc.numPages,maxPages);
+  for(let i=1;i<=n;i++)pages.push(await renderPage(doc,i));
+  return {pages,total:doc.numPages};
+}
+
+/* 방식 전환 */
+function setMode(m){
+  mode=m;
+  $('#m-direct').setAttribute('aria-pressed',m==='direct');
+  $('#m-key').setAttribute('aria-pressed',m==='key');
+  $('#keybox').hidden=m!=='key';
+  $('#extra-l').hidden=m!=='key';
+  $('#syn-l').hidden=m==='key';
+  $('#sheets-h').textContent=(m==='key'?'②':'①')+' 학생 시험지';
+  $('#opts-h').textContent=(m==='key'?'③':'②')+' 채점 기준';
+  upd();
+}
+$('#m-direct').onclick=()=>setMode('direct');
+$('#m-key').onclick=()=>setMode('key');
+
+/* 끌어다 놓기 */
+for(const [d,inp] of [['#drop','#files'],['#keydrop','#keyfile']]){
+  const el=$(d);
+  el.addEventListener('dragover',e=>{e.preventDefault();el.classList.add('over')});
+  el.addEventListener('dragleave',()=>el.classList.remove('over'));
+  el.addEventListener('drop',e=>{e.preventDefault();el.classList.remove('over');handle(inp,[...e.dataTransfer.files])});
+}
+$('#files').onchange=e=>{handle('#files',[...e.target.files]);e.target.value=''};
+$('#keyfile').onchange=e=>{handle('#keyfile',[...e.target.files]);e.target.value=''};
+
+async function handle(which,files){
+  files=files.filter(f=>f.type.startsWith('image/')||isPdf(f)||/\.(jpe?g|png|webp|gif|heic)$/i.test(f.name));
+  if(which==='#keyfile'){
+    const f=files[0];if(!f)return;
+    $('#keyrow').hidden=false;keyBlobs=[];keyText='';$('#keythumb').removeAttribute('src');
+    loadedId='';$('#keyname').value=f.name.replace(/\.[^.]+$/,'');saveLbl();
+    try{
+      if(isPdf(f)){
+        $('#keystat').innerHTML='<span class=spin></span>PDF 여는 중…';
+        const {pages,total}=await pdfPages(f,8);
+        keyBlobs=pages.map(p=>p.blob);keyText=pages.map((p,i)=>`[${i+1}쪽]\n${p.text}`).join('\n\n');
+        if(!pages.some(p=>p.text))keyText='';
+        $('#keythumb').src=pages[0].url;
+        $('#keystat').textContent=`PDF ${pages.length}쪽`+(total>pages.length?` (앞 ${pages.length}쪽만 읽어요)`:'');
+      }else{
+        const {blob,url}=await shrink(f);keyBlobs=[blob];$('#keythumb').src=url;$('#keystat').textContent='';
+      }
+    }catch{keyBlobs=[];$('#keystat').textContent='파일을 열 수 없어요. 사진(JPG·PNG)이나 PDF로 올려 주세요.'}
+    upd();return;
+  }
+  for(const f of files){
+    if(isPdf(f)){
+      const s0={id:++seq,name:'',status:'grading',result:null,err:'',big:false,loading:true};
+      sheets.push(s0);renderAll();
+      try{
+        const {pages,total}=await pdfPages(f,40);
+        sheets.splice(sheets.indexOf(s0),1);
+        for(const p of pages)sheets.push({id:++seq,name:'',status:'ready',result:null,err:'',big:false,blob:p.blob,url:p.url});
+        if(total>pages.length)sheets.push({id:++seq,name:f.name,status:'error',result:null,err:`PDF가 ${total}쪽이라 앞 40쪽만 넣었어요.`,big:false});
+      }catch{s0.status='error';s0.loading=false;s0.name=f.name;s0.err='PDF를 열 수 없어요.'}
+      continue;
+    }
+    const s={id:++seq,name:'',status:'ready',result:null,err:'',big:false};
+    sheets.push(s);
+    try{const {blob,url}=await shrink(f);s.blob=blob;s.url=url}
+    catch{s.status='error';s.err='사진을 열 수 없어요. JPG나 PNG로 올려 주세요.'}
+  }
+  renderAll();
+}
+
+/* 정답지 읽기 */
+$('#keyread').onclick=async()=>{
+  if(!sample||!keyBlobs.length)return;
+  const b=$('#keyread');b.disabled=true;$('#keystat').innerHTML='<span class=spin></span>읽는 중…';
+  try{
+    const v=await sample.json(`첨부한 사진${keyBlobs.length>1?`(${keyBlobs.length}쪽, 순서대로)`:''}은 영어 단어 시험의 정답지야. 문항을 번호 순서대로 모두 읽어서 문제와 정답을 옮겨 적어.
+- 문제는 시험지에 나오는 쪽(영어 단어 또는 우리말 뜻), 정답은 학생이 써야 하는 쪽이야.
+- 정답이 여러 개(뜻 여러 개)면 쉼표로 이어서 모두 적어.
+- 번호가 없으면 위에서부터 1, 2, 3…으로 매겨.${keyText?`
+- 아래는 PDF에서 뽑은 글자야. 글자 자체는 이걸 더 믿고, 표 배치나 어느 것이 문제·정답인지는 사진을 보고 판단해.
+"""
+${keyText.slice(0,12000)}
+"""`:''}
+JSON 하나만 출력해: {"items":[{"no":"1","question":"apple","answer":"사과"}]}`,{images:keyBlobs,modelTier:'complex'});
+    const it=(v&&v.items)||[];
+    if(!it.length)throw {message:'정답을 찾지 못했어요'};
+    $('#key').value=it.map(x=>`${x.no}. ${x.question} = ${x.answer}`).join('\n');
+    $('#key').dispatchEvent(new Event('input',{bubbles:true}));
+    $('#keystat').textContent=`${it.length}문항을 읽었어요. 틀린 곳이 있으면 고쳐 주세요.`;
+  }catch(e){$('#keystat').textContent=errText(e)}
+  b.disabled=false;upd();
+};
+$('#key').addEventListener('input',upd);
+
+/* 정답지 저장함: books/{id} 교재, keys/{id} 유닛 정답 */
+let db=null,keys=[],books=[],loadedId='';
+const LOOSE='__loose';
+const libStat=t=>$('#libstat').textContent=t;
+const bookStat=t=>$('#bookstat').textContent=t;
+const newId=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const bookOf=k=>books.some(b=>b.id===k.book)?k.book:LOOSE;
+const unitsOf=b=>keys.filter(k=>bookOf(k)===b).sort((x,y)=>x.order-y.order||x.unit.localeCompare(y.unit,'ko',{numeric:true}));
+window.claude?.use?.('db').then(d=>{
+  db=d;if(!d)return;
+  $('#lib').hidden=false;$('#saverow').hidden=false;$('#bookbox').hidden=false;
+  let got=0;const t=setTimeout(()=>{if(got<3)libStat('저장된 정답지를 불러오지 못했어요.')},10000);
+  const fail=()=>libStat('저장된 정답지를 불러오지 못했어요.');
+  db.collection('keys').onSnapshot(snap=>{
+    got|=1;if(got===3)clearTimeout(t);
+    keys=snap.docs.map(s=>{const x=s.data();return {id:String(x.id||s.id),book:String(x.book||''),unit:String(x.unit||x.title||''),text:String(x.text||''),count:x.count|0,order:+x.order||0}}).filter(x=>x.unit);
+    renderLib();
+  },fail);
+  db.collection('books').onSnapshot(snap=>{
+    got|=2;if(got===3)clearTimeout(t);
+    books=snap.docs.map(s=>{const x=s.data();return {id:String(x.id||s.id),title:String(x.title||''),pages:x.pages|0,done:x.done|0}}).filter(b=>b.title)
+      .sort((a,b)=>a.title.localeCompare(b.title,'ko',{numeric:true}));
+    renderLib();
+  },fail);
+});
+function renderLib(){
+  const bs=$('#booksel'),cur=bs.value;
+  const opts=books.map(b=>`<option value="${esc(b.id)}">${esc(b.title)} · ${unitsOf(b.id).length}유닛${b.done<b.pages?` (${b.done}/${b.pages}쪽까지)`:''}</option>`);
+  if(keys.some(k=>bookOf(k)===LOOSE))opts.push(`<option value="${LOOSE}">따로 저장한 정답지</option>`);
+  bs.innerHTML=`<option value="">${opts.length?'교재 고르기':'아직 저장한 정답지가 없어요'}</option>`+opts.join('');
+  bs.value=[...bs.options].some(o=>o.value===cur)?cur:'';
+  renderUnits();saveLbl();updBook();
+}
+function renderUnits(){
+  const b=$('#booksel').value,us=$('#unitsel'),cur=us.value,list=b?unitsOf(b):[];
+  us.disabled=!b;
+  us.innerHTML=`<option value="">${!b?'교재를 먼저 고르세요':list.length?`유닛 고르기 (${list.length}개)`:'유닛이 없어요'}</option>`+list.map(k=>`<option value="${esc(k.id)}">${esc(k.unit)}${k.count?` · ${k.count}문항`:''}</option>`).join('');
+  us.value=list.some(k=>k.id===cur)?cur:'';
+  $('#unitdel').disabled=!us.value;$('#bookdel').disabled=!b||b===LOOSE;
+}
+function resetWarn(){for(const [id,t] of [['unitdel','유닛 삭제'],['bookdel','교재 삭제']]){const b=$('#'+id);b.classList.remove('warn');b.textContent=t}}
+$('#booksel').onchange=()=>{resetWarn();renderUnits()};
+$('#unitsel').onchange=()=>{
+  resetWarn();
+  const k=keys.find(x=>x.id===$('#unitsel').value);$('#unitdel').disabled=!k;if(!k)return;
+  loadedId=k.id;
+  const bt=books.find(b=>b.id===k.book)?.title;
+  $('#key').value=k.text;$('#keyname').value=k.unit;
+  for(const id of['key','keyname'])$('#'+id).dispatchEvent(new Event('input',{bubbles:true}));
+  libStat(`${bt?bt+' · ':''}${k.unit} 정답지를 불러왔어요. 고친 뒤 덮어쓰기를 누르면 저장돼요.`);
+};
+function saveTarget(){
+  const n=$('#keyname').value.trim();
+  const l=keys.find(x=>x.id===loadedId);
+  if(l&&l.unit===n)return l;
+  return keys.find(x=>bookOf(x)===LOOSE&&x.unit===n);
+}
+function saveLbl(){
+  const n=$('#keyname').value.trim(),b=$('#keysave');
+  b.textContent=saveTarget()?'덮어쓰기':'저장';
+  b.disabled=!db||!n||!$('#key').value.trim();
+}
+$('#keyname').addEventListener('input',saveLbl);
+$('#key').addEventListener('input',saveLbl);
+$('#keysave').onclick=async()=>{
+  const unit=$('#keyname').value.trim(),text=$('#key').value.trim();
+  if(!db||!unit||!text)return;
+  const ex=saveTarget(),id=ex?ex.id:newId('k');
+  const count=text.split('\n').filter(l=>l.trim()).length;
+  const b=$('#keysave');b.disabled=true;
+  try{
+    await db.doc('keys/'+id).set({id,book:ex?ex.book:'',unit,title:unit,text,count,order:ex?ex.order:0,updated:Date.now()});
+    loadedId=id;libStat(`"${unit}" 정답지를 저장했어요.`);
+  }catch{libStat('저장하지 못했어요. 잠시 후 다시 해 주세요.')}
+  saveLbl();
+};
+function twoStep(b,label){
+  if(b.classList.contains('warn')){resetWarn();return true}
+  resetWarn();b.classList.add('warn');b.textContent='정말 삭제?';
+  setTimeout(()=>{if(b.classList.contains('warn')){b.classList.remove('warn');b.textContent=label}},4000);
+  return false;
+}
+$('#unitdel').onclick=async()=>{
+  const k=keys.find(x=>x.id===$('#unitsel').value);if(!k||!twoStep($('#unitdel'),'유닛 삭제'))return;
+  try{await db.doc('keys/'+k.id).delete();libStat(`${k.unit} 정답지를 지웠어요.`)}catch{libStat('지우지 못했어요.')}
+};
+$('#bookdel').onclick=async()=>{
+  const b=books.find(x=>x.id===$('#booksel').value);if(!b||!twoStep($('#bookdel'),'교재 삭제'))return;
+  const us=unitsOf(b.id);
+  try{
+    for(let i=0;i<us.length;i++){libStat(`${b.title} 지우는 중… ${i+1}/${us.length}`);await db.doc('keys/'+us[i].id).delete()}
+    await db.doc('books/'+b.id).delete();libStat(`${b.title} 교재를 지웠어요.`);
+  }catch{libStat('다 지우지 못했어요. 다시 눌러 주세요.')}
+};
+
+/* 교재 한 권 → 유닛별로 나눠 저장 */
+let bookFile=null,bookRunning=false,bookStop=false;
+const unitKey=s=>{const m=String(s).match(/(unit|day|lesson|chapter|part|week|step|review|강|과|일차|단원)\s*0*(\d+)/i);return m?m[1].toLowerCase()+m[2]:''};
+const norm=s=>String(s).toLowerCase().replace(/[\s.:·\-–—()\[\]]/g,'');
+function sameUnit(a,b){const x=unitKey(a),y=unitKey(b);return x&&y?x===y:norm(a)===norm(b)}
+const fmt=it=>{const no=it.no.trim(),q=it.question.trim(),a=it.answer.trim();return a||q?`${no?no+'. ':''}${q?q+' = ':''}${a}`:''};
+function addLog(h){const li=document.createElement('li');li.innerHTML=h;const l=$('#booklog');l.appendChild(li);l.scrollTop=l.scrollHeight}
+function pickBook(f){
+  if(!isPdf(f)){$('#bookjob').hidden=false;bookStat('PDF 파일만 올릴 수 있어요.');return}
+  bookFile=f;$('#bookjob').hidden=false;
+  if(!$('#bookname').value.trim())$('#bookname').value=f.name.replace(/\.[^.]+$/,'').replace(/[_]+/g,' ').replace(/\s*(정답지|정답|해설|answer\s*keys?|answers?)\s*$/i,'').trim()||f.name;
+  bookStat(`${f.name} 준비됐어요.`);updBook();
+}
+$('#bookfile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)pickBook(f)};
+{const el=$('#bookdrop');
+  el.addEventListener('dragover',e=>{e.preventDefault();el.classList.add('over')});
+  el.addEventListener('dragleave',()=>el.classList.remove('over'));
+  el.addEventListener('drop',e=>{e.preventDefault();el.classList.remove('over');const f=e.dataTransfer.files[0];if(f)pickBook(f)});}
+$('#bookname').addEventListener('input',updBook);
+function updBook(){
+  const g=$('#bookgo');if(!g)return;
+  if(bookRunning){if(!bookStop){g.textContent='멈추기';g.disabled=false}return}
+  const n=$('#bookname').value.trim(),ex=books.find(b=>b.title===n);
+  g.textContent=ex?(ex.done<ex.pages?`이어서 읽기 (${ex.done+1}쪽부터)`:'처음부터 다시 읽기'):'나눠서 저장';
+  g.disabled=!(db&&sample&&canImg&&bookFile&&n);
+}
+async function readBookPage(doc,i,N){
+  const p=await renderPage(doc,i,1600,false);
+  const rich=p.text.replace(/\s/g,'').length>60;
+  const v=await sample.json(`첨부한 사진은 영어 단어장 정답지 PDF의 ${i}쪽이야 (전체 ${N}쪽). 이 쪽에 있는 정답을 유닛(단원)별로 뽑아.
+- title: 이 쪽에서 새로 시작하는 유닛의 제목. "Unit 3", "Day 12", "Lesson 5"처럼 단원 표시를 그대로 쓰고, 부제가 있으면 뒤에 붙여 (예: "Unit 3 Animals").
+- 쪽 위쪽에 유닛 제목 없이 앞쪽에서 이어지는 정답이 있으면, 그 부분은 title을 빈 문자열로 해서 맨 앞에 둬.
+- 한 쪽에 유닛이 여러 개면 나오는 순서대로 모두 넣어. 쪽 머리말·꼬리말에 반복되는 교재 이름이나 쪽 번호는 유닛 제목이 아니야.
+- 한 유닛 안에 A, B, C 같은 활동이 나뉘어 있으면 no에 "A-1"처럼 활동 이름을 붙여.
+- question은 문제(영어 단어나 우리말 뜻)가 정답지에 보일 때만 적고, 없으면 빈 문자열. answer는 정답. 정답이 여러 개면 쉼표로.
+- 표지, 목차, 빈 쪽처럼 정답이 없는 쪽이면 units를 빈 배열로.
+${p.text?`- 아래는 이 쪽에서 뽑은 글자야. 철자는 이 글자를 더 믿고, 배치와 구분은 사진을 보고 판단해.
+"""
+${p.text.slice(0,8000)}
+"""
+`:''}JSON 하나만 출력해: {"units":[{"title":"Unit 1","items":[{"no":"1","question":"apple","answer":"사과"}]}]}`,{images:[p.blob],modelTier:rich?'default':'complex'});
+  return (v&&Array.isArray(v.units)?v.units:[]).map(u=>({title:String(u?.title??'').trim(),items:(Array.isArray(u?.items)?u.items:[]).map(x=>({no:String(x?.no??''),question:String(x?.question??''),answer:String(x?.answer??'')}))}));
+}
+$('#bookgo').onclick=async()=>{
+  if(bookRunning){bookStop=true;const g=$('#bookgo');g.textContent='멈추는 중…';g.disabled=true;return}
+  const title=$('#bookname').value.trim();
+  if(!bookFile||!title||!db||!sample)return;
+  bookRunning=true;bookStop=false;updBook();
+  let last=0,N=0,failed=[],made=0,halted='';
+  try{
+    bookStat('PDF 여는 중…');
+    const doc=await openPdf(bookFile);N=doc.numPages;
+    let bk=books.find(b=>b.title===title),start=1,cur=null,order=0;
+    if(bk&&bk.done<bk.pages&&bk.pages===N){
+      start=bk.done+1;
+      const us=unitsOf(bk.id);
+      if(us.length){const l=us[us.length-1];cur={id:l.id,unit:l.unit,lines:l.text?l.text.split('\n'):[],order:l.order};order=l.order}
+    }else if(bk){
+      const us=unitsOf(bk.id);
+      for(let i=0;i<us.length;i++){bookStat(`예전 유닛 지우는 중… ${i+1}/${us.length}`);await db.doc('keys/'+us[i].id).delete()}
+    }
+    if(!bk)bk={id:newId('b'),title};
+    if(start===1)$('#booklog').innerHTML='';
+    else addLog(`${start}쪽부터 이어서 읽어요`);
+    last=start-1;
+    await db.doc('books/'+bk.id).set({id:bk.id,title,pages:N,done:last,updated:Date.now()});
+    $('#bookbar').style.width=(last/N*100)+'%';
+    bookStat(`${start} / ${N}쪽 읽는 중…`);
+    const jobs=new Map();let next=start;
+    const launch=()=>{while(jobs.size<2&&next<=N&&!bookStop){const i=next++;const pr=readBookPage(doc,i,N);pr.catch(()=>{});jobs.set(i,pr)}};
+    for(let i=start;i<=N;i++){
+      launch();
+      if(!jobs.has(i))break;
+      let units=null,err=null;
+      try{units=await jobs.get(i)}catch(e){err=e}
+      jobs.delete(i);
+      if(err){
+        if(['rate_limited','not_granted','no_key','bad_key','bad_model','network'].includes(err?.code)){halted=errText(err);bookStop=true;await Promise.allSettled([...jobs.values()]);jobs.clear();break}
+        failed.push(i);addLog(`${i}쪽은 읽지 못했어요`);
+      }else{
+        const touched=new Set();
+        for(const u of units){
+          const lines=u.items.map(fmt).filter(Boolean);
+          if(!lines.length)continue;
+          if(!u.title||(cur&&sameUnit(u.title,cur.unit))){
+            if(!cur){cur={id:newId('k'),unit:`앞부분 (${i}쪽)`,lines:[],order:++order};made++;addLog(`<b>${esc(cur.unit)}</b>`)}
+            cur.lines.push(...lines);
+          }else{
+            cur={id:newId('k'),unit:u.title,lines:[...lines],order:++order};made++;
+            addLog(`<b>${esc(u.title)}</b> · ${i}쪽`);
+          }
+          touched.add(cur);
+        }
+        for(const u of touched)await db.doc('keys/'+u.id).set({id:u.id,book:bk.id,unit:u.unit,title:u.unit,text:u.lines.join('\n'),count:u.lines.length,order:u.order,updated:Date.now()});
+      }
+      last=i;
+      await db.doc('books/'+bk.id).set({id:bk.id,title,pages:N,done:i,updated:Date.now()});
+      $('#bookbar').style.width=(i/N*100)+'%';
+      bookStat(`${i} / ${N}쪽 읽음 · 유닛 ${unitsOf(bk.id).length||made}개`);
+    }
+    const total=unitsOf(bk.id).length||made;
+    if(last>=N)bookStat(`다 읽었어요. ${title}을(를) 유닛 ${total}개로 나눠 저장했어요.`+(failed.length?` ${failed.join(', ')}쪽은 읽지 못했으니 그 근처 유닛을 확인해 주세요.`:' 위 교재 목록에서 골라 쓰면 돼요.'));
+    else bookStat(`${halted?halted+' ':''}${last}쪽까지 저장했어요. 같은 PDF를 올리고 '이어서 읽기'를 누르면 ${last+1}쪽부터 읽어요.`);
+    setTimeout(()=>{$('#booksel').value=bk.id;renderUnits()},300);
+  }catch(e){bookStat(last?`${last}쪽까지 저장했어요. 문제가 생겨 멈췄어요: ${e?.message||e}`:'PDF를 열 수 없어요: '+(e?.message||e))}
+  bookRunning=false;bookStop=false;updBook();
+};
+
+function errText(e){
+  if(e?.code==='rate_limited')return 'API 요청 한도에 걸렸어요. 잠시 후 다시 해 주세요.';
+  if(['no_key','bad_key','bad_model','network'].includes(e?.code))return e.message;
+  return '읽지 못했어요: '+(e?.message||'다시 시도해 주세요');
+}
+
+/* 채점 프롬프트 */
+function meanRule(){
+  if($('#o-mean').value!=='two')return '- 뜻이 여러 개인 단어(다의어)는 맞는 뜻을 하나만 써도 정답.';
+  return `- 뜻 개수 기준: 서로 완전히 다른 뜻이 있는 다의어(예: bank 은행/둑, present 선물/현재의/참석한)는 서로 다른 뜻을 2개 이상 맞게 써야 정답.${mode==='key'?' 다의어인지는 정답지에 서로 다른 뜻이 2개 이상 적혀 있는지로 판단하고, 정답지에 뜻이 하나만 있으면 하나만 써도 정답.':''}
+  · 같은 뜻을 다르게 표현한 것(예: 빌리다/꾸다, 큰/커다란)은 뜻 하나로 셈.
+  · 다의어인데 맞는 뜻을 하나만 썼으면 wrong으로 하고 note에 "뜻 1개만 씀"이라고 적고, right에 빠진 뜻을 적어.
+  · 쓴 뜻 중에 틀린 뜻이 섞여 있으면 wrong.
+  · 뜻이 사실상 하나뿐인 단어는 하나만 써도 정답.`;
+}
+const typeText={auto:'사진을 보고 문항마다 판단해.',e2k:'영어 단어를 보고 우리말 뜻을 쓰는 시험.',k2e:'우리말 뜻을 보고 영어 단어 철자를 쓰는 시험.',mix:'영어→뜻 문항과 뜻→영어 문항이 섞여 있어. 문항마다 구분해.'};
+function prompt(){
+  const strict=$('#o-spell').checked;
+  const spell=strict?'한 글자라도 틀리거나 빠지거나 더해지면 오답(wrong). 대소문자 차이는 무시.':'한 글자만 다르고 쓰려던 단어가 분명하면 unsure로 하고 note에 적어. 두 글자 이상 틀리면 오답. 대소문자 차이는 무시.';
+  let p=`너는 한국 학생들의 영어 단어 시험지를 채점하는 선생님 조수야. 첨부한 사진은 학생이 손글씨로 답을 쓴 단어 시험지야.
+
+할 일
+1. 시험지의 모든 문항을 번호 순서대로 빠짐없이 읽어. 각 문항의 문제(인쇄되었거나 적힌 영어 단어나 우리말 뜻)와 학생이 손으로 쓴 답을 옮겨 적어.
+2. 학생 답은 절대 고쳐 쓰지 마. 보이는 글자 그대로, 철자가 틀렸으면 틀린 그대로 적어. 지우고 다시 쓴 경우 최종 답만 적어.
+3. 답이 비어 있으면 answer는 빈 문자열, verdict는 wrong.
+${$('#o-illeg').checked?'4. 글씨가 애매해서 두 가지 이상으로 읽히거나 알아볼 수 없으면 verdict를 wrong으로 하고 note에 "글씨 불명확: " 뒤에 어떻게 읽히는지 적어 (예: "글씨 불명확: a인지 o인지"). 읽힐 수 있는 것 중 하나가 정답이어도 wrong.':'4. 글씨가 애매해서 두 가지 이상으로 읽히면 verdict를 unsure로 하고 note에 어떻게 읽히는지 적어 (예: "a인지 o인지 애매").'}
+5. 선생님이 이미 채점 표시를 했더라도 무시하고 새로 채점해.
+6. 시험지에 학생 이름이 보이면 name에 적어. 없으면 빈 문자열.
+문항 유형: ${typeText[$('#o-type').value]}
+`;
+  if(mode==='direct'){
+    p+=`
+채점 방식: 정답지 없이 네가 직접 판단해.
+- 영어 철자를 쓰는 문항: 그 뜻에 맞는 영어 단어를 바르게 썼는지 봐. ${spell} 뜻에 맞는 다른 영어 단어(동의어)를 정확히 썼으면 unsure로 하고 note에 적어.
+- 우리말 뜻을 쓰는 문항: 그 영어 단어의 뜻으로 맞는지 판단해. ${$('#o-syn').checked?'사전에 있는 다른 뜻이나 같은 의미의 다른 표현도 정답. 조사·어미·띄어쓰기 차이는 무시.':'가장 대표적인 뜻만 정답, 다른 뜻은 unsure. 조사·어미·띄어쓰기 차이는 무시.'} 품사가 다른 뜻(예: 동사를 명사 뜻으로)이면 unsure로 하고 note에 적어.
+${meanRule()}
+`;
+  }else{
+    p+=`
+채점 방식: 아래 정답지와 대조해서 채점해. 문항 번호로 짝을 맞추고, 번호가 맞지 않으면 문제 단어로 짝을 맞춰.
+정답지:
+"""
+${$('#key').value.trim()}
+"""
+- 영어 철자: 정답지 철자와 비교해. ${spell}
+- 우리말 뜻: 정답지 뜻 중 하나와 같은 의미면 정답. 조사·어미·띄어쓰기 차이는 무시. ${$('#o-extra').checked?'정답지에 없는 뜻이어도 그 단어의 올바른 뜻이면 정답으로 하고 note에 "정답지에 없는 뜻"이라고 적어.':'정답지에 없는 뜻이지만 그 단어의 올바른 뜻이면 unsure로 하고 note에 "정답지에 없는 뜻"이라고 적어.'}
+${meanRule()}
+- 정답지에 없는 문항은 네가 판단하고 note에 "정답지에 없음"이라고 적어.
+`;
+  }
+  p+=`
+JSON 하나만 출력하고 다른 말은 쓰지 마:
+{"name":"","items":[{"no":"1","question":"문제","answer":"학생이 쓴 답","verdict":"correct 또는 wrong 또는 unsure","right":"오답이나 unsure일 때 정답(여러 개면 쉼표), 정답이면 빈 문자열","note":"필요할 때만 짧게"}]}`;
+  return p;
+}
+
+/* 채점 */
+async function grade(s){
+  s.status='grading';s.err='';renderOne(s);
+  try{
+    const v=await sample.json(prompt(),{images:[s.blob],modelTier:'complex'});
+    const items=((v&&v.items)||[]).map(x=>({no:String(x.no??''),question:String(x.question??''),answer:String(x.answer??''),v:['correct','wrong','unsure'].includes(x.verdict)?x.verdict:'unsure',right:String(x.right??''),note:String(x.note??'')}));
+    if(!items.length)throw {message:'문항을 찾지 못했어요. 사진이 흐리거나 잘렸는지 확인해 주세요.'};
+    s.result={items};
+    if(!s.name&&v.name)s.name=String(v.name);
+    s.status='done';
+  }catch(e){s.status='error';s.err=errText(e);renderOne(s);if(['not_granted','rate_limited','no_key','bad_key','bad_model','network'].includes(e?.code))throw e;return}
+  renderOne(s);
+}
+$('#go').onclick=async()=>{
+  if(busy||!sample)return;
+  busy=true;upd();
+  const todo=sheets.filter(s=>s.blob&&s.status!=='done');
+  try{for(const s of todo)await grade(s)}catch{}
+  busy=false;upd();summary();
+};
+
+/* 화면 */
+const SVG={
+  correct:'<svg viewBox="0 0 44 44"><path d="M22 5c10 0 17 7 17 16.5S31.5 39 21.5 39 5 32 5.5 22 13 4.5 24.5 6.5" fill="none" stroke="var(--pen)" stroke-width="3.2" stroke-linecap="round"/></svg>',
+  wrong:'<svg viewBox="0 0 44 44"><path d="M10 37L35 6" stroke="var(--pen)" stroke-width="3.6" stroke-linecap="round"/></svg>',
+  unsure:'<svg viewBox="0 0 44 44"><text x="22" y="33" text-anchor="middle" font-family="Gaegu,cursive" font-size="34" font-weight="700" fill="var(--warn)">?</text></svg>'
+};
+const LBL={correct:'정답',wrong:'오답',unsure:'확인 필요'};
+function counts(r){const c={correct:0,wrong:0,unsure:0};r.items.forEach(i=>c[i.v]++);return c}
+function card(s){
+  const r=s.result;let score='',st='';
+  if(r){const c=counts(r);score=`${c.correct}<small> / ${r.items.length}</small>`;st=`정답 ${c.correct} · 오답 ${c.wrong}${c.unsure?` · 확인 필요 ${c.unsure}`:''}`}
+  else if(s.loading)st='<span class=spin></span>PDF 쪽 나누는 중…';
+  else if(s.status==='grading')st='<span class=spin></span>글씨 읽고 채점하는 중…';
+  else if(s.status==='error')st='';
+  else st='채점 대기';
+  return `<article class="sheet" data-id="${s.id}">
+  <div class="top">
+    ${s.url?`<img src="${s.url}" alt="시험지 사진" data-zoom>`:'<span></span>'}
+    <div><input class="nm" data-name value="${esc(s.name)}" placeholder="학생 이름" aria-label="학생 이름"><div class="st${s.status==='error'?' err':''}">${s.status==='error'?esc(s.err):st}</div></div>
+    <div class="score">${score}</div>
+    <button class="x" data-del aria-label="이 시험지 빼기">×</button>
+  </div>
+  ${s.big&&s.url?`<img class="big" src="${s.url}" alt="시험지 크게 보기" data-zoom>`:''}
+  ${r?`<ol class="items">${r.items.map((it,k)=>`<li class="${it.v}"><button class="mark" data-k="${k}" aria-label="${LBL[it.v]}, 눌러서 바꾸기">${SVG[it.v]}</button><div><div class="q"><span class="no">${esc(it.no)}</span>${esc(it.question)}</div><div class="a">${it.answer?esc(it.answer):'<i>빈칸</i>'}</div>${it.right&&it.v!=='correct'?`<div class="r">→ ${esc(it.right)}</div>`:''}${it.note?`<div class="n">${esc(it.note)}</div>`:''}</div></li>`).join('')}</ol>`:''}
+  ${(s.status==='error'&&s.blob)||s.status==='done'?`<div class="foot"><button class="btn ghost" data-re ${busy?'disabled':''}>다시 채점</button></div>`:''}
+</article>`;
+}
+function renderAll(){$('#list').innerHTML=sheets.map(card).join('');summary();upd()}
+function renderOne(s){const el=$(`.sheet[data-id="${s.id}"]`);if(el)el.outerHTML=card(s);else renderAll();summary();upd()}
+function summary(){
+  const done=sheets.filter(s=>s.result);
+  $('#copy').hidden=!done.length;$('#tip').hidden=!done.length;
+  $('#exp').hidden=!done.length;$('#pdf').hidden=$('#xls').hidden=!dl;
+  const un=done.reduce((a,s)=>a+counts(s.result).unsure,0);
+  $('#expnote').textContent=!dl?'이 화면에서는 파일로 저장할 수 없어요. claude.ai에서 열어 주세요.':un?`확인 필요(?) ${un}개는 엑셀 오답 목록에 들어가지 않아요. 먼저 ⭕나 ✕로 정해 주세요.`:'';
+  const el=$('#summary');el.hidden=!sheets.length;
+  if(!sheets.length)return;
+  let t=`시험지 ${sheets.length}장`;
+  if(done.length){const pct=done.map(s=>{const c=counts(s.result);return c.correct/s.result.items.length});t+=` · 채점 ${done.length}장 · 평균 ${Math.round(pct.reduce((a,b)=>a+b,0)/pct.length*100)}점`}
+  el.innerHTML=`<span>${esc(t)}</span>`;
+}
+function upd(){
+  const ready=sheets.some(s=>s.blob&&s.status!=='done');
+  const keyOk=mode!=='key'||$('#key').value.trim().length>0;
+  const g=$('#go');
+  g.disabled=busy||!sample||!canImg||!ready||!keyOk;
+  g.textContent=busy?'채점하는 중…':(mode==='key'&&!keyOk&&ready?'정답지를 먼저 넣어 주세요':(ready?`${sheets.filter(s=>s.blob&&s.status!=='done').length}장 채점하기`:'채점하기'));
+  $('#keyread').disabled=!sample||!keyBlobs.length;
+}
+
+$('#list').addEventListener('click',e=>{
+  const el=e.target.closest('.sheet');if(!el)return;
+  const s=sheets.find(x=>x.id==el.dataset.id);if(!s)return;
+  const m=e.target.closest('.mark');
+  if(m){const it=s.result.items[m.dataset.k];it.v={correct:'wrong',wrong:'unsure',unsure:'correct'}[it.v];renderOne(s);return}
+  if(e.target.closest('[data-del]')){if(s.status==='grading')return;sheets.splice(sheets.indexOf(s),1);renderAll();return}
+  if(e.target.closest('[data-zoom]')){s.big=!s.big;renderOne(s);return}
+  if(e.target.closest('[data-re]')&&!busy){busy=true;upd();grade(s).catch(()=>{}).finally(()=>{busy=false;upd();summary()})}
+});
+$('#list').addEventListener('input',e=>{
+  if(!e.target.matches('[data-name]'))return;
+  const s=sheets.find(x=>x.id==e.target.closest('.sheet').dataset.id);if(s)s.name=e.target.value;
+});
+
+$('#copy').onclick=async()=>{
+  const sym={correct:'O',wrong:'X',unsure:'?'};
+  const txt=sheets.filter(s=>s.result).map(s=>{
+    const c=counts(s.result);
+    return `${s.name||'이름 없음'}  ${c.correct}/${s.result.items.length}\n`+s.result.items.map(i=>`${sym[i.v]} ${i.no}. ${i.question} → ${i.answer||'(빈칸)'}${i.v!=='correct'&&i.right?`  [정답: ${i.right}]`:''}`).join('\n');
+  }).join('\n\n');
+  try{await navigator.clipboard.writeText(txt);$('#copy').textContent='복사했어요'}catch{$('#copy').textContent='복사 실패'}
+  setTimeout(()=>$('#copy').textContent='결과 복사',1600);
+};
+
+/* ── 내보내기: PDF(채점 결과), 엑셀(오답만) ── */
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc32=b=>{let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=CRC[(c^b[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0};
+function zipBlob(files){
+  const enc=new TextEncoder(),out=[],cd=[];let off=0;
+  for(const f of files){
+    const nm=enc.encode(f.name),d=enc.encode(f.data),crc=crc32(d);
+    const h=new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(12,0x21,true);
+    h.setUint32(14,crc,true);h.setUint32(18,d.length,true);h.setUint32(22,d.length,true);h.setUint16(26,nm.length,true);
+    out.push(new Uint8Array(h.buffer),nm,d);
+    const c=new DataView(new ArrayBuffer(46));
+    c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(14,0x21,true);
+    c.setUint32(16,crc,true);c.setUint32(20,d.length,true);c.setUint32(24,d.length,true);c.setUint16(28,nm.length,true);c.setUint32(42,off,true);
+    cd.push(new Uint8Array(c.buffer),nm);off+=30+nm.length+d.length;
+  }
+  const cdLen=cd.reduce((a,b)=>a+b.length,0),e=new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cdLen,true);e.setUint32(16,off,true);
+  return new Blob([...out,...cd,new Uint8Array(e.buffer)]);
+}
+function xlsxBlob(sheets){
+  const x=s=>String(s??'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const col=i=>{let s='';i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=(i-1-m)/26}return s};
+  const X='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n',NS='http://schemas.openxmlformats.org/';
+  const sheet=sh=>X+`<worksheet xmlns="${NS}spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${sh.cols.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sh.rows.map((r,ri)=>`<row r="${ri+1}">${r.map((v,ci)=>{const ref=col(ci)+(ri+1),st=ri===0?' s="1"':'';return typeof v==='number'?`<c r="${ref}"${st}><v>${v}</v></c>`:`<c r="${ref}" t="inlineStr"${st}><is><t xml:space="preserve">${x(v)}</t></is></c>`}).join('')}</row>`).join('')}</sheetData></worksheet>`;
+  const files=[
+    {name:'[Content_Types].xml',data:X+`<Types xmlns="${NS}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((s,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`},
+    {name:'_rels/.rels',data:X+`<Relationships xmlns="${NS}package/2006/relationships"><Relationship Id="rId1" Type="${NS}officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`},
+    {name:'xl/workbook.xml',data:X+`<workbook xmlns="${NS}spreadsheetml/2006/main" xmlns:r="${NS}officeDocument/2006/relationships"><sheets>${sheets.map((s,i)=>`<sheet name="${x(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets></workbook>`},
+    {name:'xl/_rels/workbook.xml.rels',data:X+`<Relationships xmlns="${NS}package/2006/relationships">${sheets.map((s,i)=>`<Relationship Id="rId${i+1}" Type="${NS}officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length+1}" Type="${NS}officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`},
+    {name:'xl/styles.xml',data:X+`<styleSheet xmlns="${NS}spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><name val="맑은 고딕"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE3EEE7"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`},
+    ...sheets.map((s,i)=>({name:`xl/worksheets/sheet${i+1}.xml`,data:sheet(s)}))
+  ];
+  return zipBlob(files);
+}
+async function pdfBlob(pages){ /* pages: [{w,h,jpg:Uint8Array}] → A4 */
+  const enc=new TextEncoder(),parts=[],offs=[];let len=0;
+  const push=v=>{const b=typeof v==='string'?enc.encode(v):v;parts.push(b);len+=b.length};
+  const obj=(i,body)=>{offs[i]=len;push(`${i} 0 obj\n`);body.forEach(push);push('\nendobj\n')};
+  push('%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n');
+  const n=pages.length;
+  obj(1,['<< /Type /Catalog /Pages 2 0 R >>']);
+  obj(2,[`<< /Type /Pages /Kids [${pages.map((_,k)=>`${3+3*k} 0 R`).join(' ')}] /Count ${n} >>`]);
+  pages.forEach((p,k)=>{
+    const o=3+3*k,cs='q 595.28 0 0 841.89 0 0 cm /Im0 Do Q';
+    obj(o,[`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 ${o+2} 0 R >> >> /Contents ${o+1} 0 R >>`]);
+    obj(o+1,[`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`]);
+    obj(o+2,[`<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpg.length} >>\nstream\n`,p.jpg,'\nendstream']);
+  });
+  const size=3+3*n,xref=len;
+  let t=`xref\n0 ${size}\n0000000000 65535 f \n`;
+  for(let i=1;i<size;i++)t+=String(offs[i]).padStart(10,'0')+' 00000 n \n';
+  push(t+`trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts,{type:'application/pdf'});
+}
+
+let dl=null;
+window.claude?.use?.('downloads').then(d=>{dl=d;summary()});
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+function testLabel(){
+  if(mode!=='key')return '직접 채점';
+  const k=keys.find(x=>x.id===loadedId),bt=k&&books.find(b=>b.id===k.book)?.title,n=$('#keyname').value.trim();
+  return [bt,n].filter(Boolean).join(' · ')||'정답지 대조';
+}
+const graded=()=>sheets.filter(s=>s.result);
+const missKey=i=>(i.question||i.right||i.no).trim().toLowerCase();
+function missed(){
+  const m=new Map();
+  for(const s of graded())for(const i of s.result.items)if(i.v==='wrong'){
+    const k=missKey(i);if(!k)continue;
+    const e=m.get(k)||{q:i.question||`${i.no}번`,right:i.right,who:[]};
+    if(!e.right&&i.right)e.right=i.right;e.who.push(s.name||'이름 없음');m.set(k,e);
+  }
+  return [...m.values()].sort((a,b)=>b.who.length-a.who.length);
+}
+
+async function buildReport(){
+  await Promise.all(['700 30px Gaegu','400 20px "IBM Plex Sans KR"','600 20px "IBM Plex Sans KR"','700 20px "IBM Plex Sans KR"'].map(f=>document.fonts?.load(f).catch(()=>{})));
+  const W=1240,H=1754,M=90,RED='#d52d27',INK='#14201a',MUTE='#6b7a72',LINE='#dce4df',BOARD='#1d4a3a';
+  const label=testLabel(),date=today(),out=[];let c=null,g=null,y=0,pageNo=0;
+  const F=(w,s)=>`${w} ${s}px "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
+  const PEN=s=>`700 ${s}px Gaegu, "IBM Plex Sans KR", sans-serif`;
+  const flush=()=>{if(!c)return;const cc=c;out.push(new Promise(r=>cc.toBlob(r,'image/jpeg',.9)).then(async b=>{const jpg=new Uint8Array(await b.arrayBuffer());cc.width=cc.height=0;return {w:W,h:H,jpg}}));c=null};
+  const page=()=>{
+    flush();c=document.createElement('canvas');c.width=W;c.height=H;g=c.getContext('2d');
+    g.fillStyle='#fff';g.fillRect(0,0,W,H);g.textBaseline='top';pageNo++;
+    g.fillStyle=BOARD;g.fillRect(0,0,W,14);
+    g.font=F(400,17);g.fillStyle=MUTE;g.fillText(`${label} · ${date}`,M,H-62);
+    const pn=String(pageNo);g.fillText(pn,W-M-g.measureText(pn).width,H-62);
+    y=M;
+  };
+  const text=(t,x,yy,font,color)=>{g.font=font;g.fillStyle=color;g.fillText(t,x,yy)};
+  const wrap=(t,w,font)=>{
+    g.font=font;const res=[];
+    for(const para of String(t??'').split('\n')){
+      let line='';
+      for(const tok of para.split(/(\s+)/)){
+        if(!tok)continue;
+        if(g.measureText(line+tok).width<=w){line+=tok;continue}
+        if(line.trim()){res.push(line.trimEnd());line=''}
+        for(const ch of tok.trimStart()){if(g.measureText(line+ch).width>w&&line){res.push(line);line=ch}else line+=ch}
+      }
+      res.push(line.trimEnd());
+    }
+    return res.length?res:[''];
+  };
+  const mark=(v,cx,cy)=>{
+    g.lineCap='round';
+    if(v==='correct'){g.strokeStyle=RED;g.lineWidth=4;g.beginPath();g.ellipse(cx,cy,19,17,-.2,.35,Math.PI*2+.15);g.stroke()}
+    else if(v==='wrong'){g.strokeStyle=RED;g.lineWidth=4.5;g.beginPath();g.moveTo(cx-14,cy+18);g.lineTo(cx+15,cy-18);g.stroke()}
+    else{g.font=PEN(44);g.fillStyle='#b86e00';g.textBaseline='middle';g.fillText('?',cx-10,cy+2);g.textBaseline='top'}
+  };
+  const hline=(yy,col=LINE,w=2)=>{g.fillStyle=col;g.fillRect(M,yy,W-2*M,w)};
+  const list=graded();
+
+  /* 요약 쪽 (2명 이상) */
+  if(list.length>1){
+    page();
+    text('단어 시험 채점 결과',M,y,F(700,46),INK);y+=66;
+    text(`${label} · ${date} · ${list.length}명`,M,y,F(400,22),MUTE);y+=56;
+    const pct=s=>{const c2=counts(s.result);return c2.correct/s.result.items.length};
+    const avg=Math.round(list.reduce((a,s)=>a+pct(s),0)/list.length*100);
+    text(`평균 ${avg}점`,M,y,PEN(52),RED);y+=82;
+    hline(y,INK,2);y+=14;
+    text('이름',M,y,F(600,19),MUTE);text('점수',M+330,y,F(600,19),MUTE);text('정답률',M+470,y,F(600,19),MUTE);text('오답',W-M-60,y,F(600,19),MUTE);y+=38;
+    for(const s of list){
+      if(y>H-160){page();y+=10}
+      const cn=counts(s.result),n=s.result.items.length,p=cn.correct/n;
+      text(wrap(s.name||'이름 없음',300,F(600,22))[0],M,y,F(600,22),INK);
+      text(`${cn.correct} / ${n}`,M+330,y-4,PEN(32),RED);
+      g.fillStyle='#e9efeb';g.fillRect(M+470,y+6,400,16);g.fillStyle=BOARD;g.fillRect(M+470,y+6,400*p,16);
+      text(String(cn.wrong+cn.unsure),W-M-60,y,F(400,22),INK);
+      y+=46;hline(y-10,LINE,1);
+    }
+    const ms=missed().filter(m=>m.who.length>1).slice(0,15);
+    if(ms.length){
+      y+=40;if(y>H-260){page()}
+      text('여러 명이 틀린 단어',M,y,F(700,30),INK);y+=52;
+      for(const m of ms){
+        if(y>H-140){page()}
+        const q=wrap(m.q,330,F(600,22))[0];
+        text(q,M,y,F(600,22),INK);
+        text(wrap(m.right||'',330,PEN(28))[0],M+360,y-3,PEN(28),RED);
+        text(`${m.who.length}명`,M+720,y,F(600,22),INK);
+        text(wrap(m.who.join(', '),W-2*M-800,F(400,18))[0],M+800,y+3,F(400,18),MUTE);
+        y+=44;
+      }
+    }
+  }
+
+  /* 학생별 쪽: 단어를 4칸으로 */
+  const NC=4,GAP=22,CW=(W-2*M-GAP*(NC-1))/NC,TX=40,TW=CW-TX-6;
+  const head=(s,more)=>{
+    const cn=counts(s.result),n=s.result.items.length;
+    text((s.name||'이름 없음')+(more?'  (이어서)':''),M,y,F(700,40),INK);
+    if(!more){const sc=`${cn.correct} / ${n}`;g.font=PEN(64);text(sc,W-M-g.measureText(sc).width,y-14,PEN(64),RED)}
+    y+=58;
+    if(!more){text(`정답 ${cn.correct} · 오답 ${cn.wrong}${cn.unsure?` · 확인 필요 ${cn.unsure}`:''}   ${label} · ${date}`,M,y,F(400,19),MUTE);y+=40}
+    hline(y,INK,2);y+=16;
+  };
+  const cellOf=it=>{
+    const q=wrap(`${it.no?it.no+'. ':''}${it.question}`,TW,F(600,18));
+    const a=wrap(it.answer||'(빈칸)',TW,F(400,20));
+    const r=it.v!=='correct'&&it.right?wrap('→ '+it.right,TW,PEN(23)):[];
+    const nt=it.note?wrap(it.note,TW,F(400,14)):[];
+    return {it,q,a,r,nt,h:14+q.length*25+a.length*27+r.length*27+nt.length*19+12};
+  };
+  const drawCell=(cl,x,yy)=>{
+    const it=cl.it;
+    if(it.v==='unsure'){g.fillStyle='#fff6e0';g.fillRect(x,yy,CW,cl.h)}
+    g.save();g.translate(x+18,yy+30);g.scale(.72,.72);mark(it.v,0,0);g.restore();
+    let ty=yy+12;
+    cl.q.forEach(l=>{text(l,x+TX,ty,F(600,18),INK);ty+=25});
+    cl.a.forEach(l=>{text(l,x+TX,ty,F(400,20),it.answer?INK:MUTE);ty+=27});
+    cl.r.forEach(l=>{text(l,x+TX,ty-2,PEN(23),RED);ty+=27});
+    cl.nt.forEach(l=>{text(l,x+TX,ty,F(400,14),MUTE);ty+=19});
+    g.fillStyle=LINE;g.fillRect(x,yy+cl.h-1,CW,1);
+  };
+  /* 높이 limit 안에서 위→아래, 왼쪽→오른쪽으로 채우기 */
+  const pack=(cells,limit)=>{const cols=[[]];let h=0;for(const c of cells){if(h+c.h>limit&&cols[cols.length-1].length){cols.push([]);h=0}cols[cols.length-1].push(c);h+=c.h}return cols};
+  for(const s of list){
+    page();head(s,false);
+    let cells=s.result.items.map(cellOf);
+    while(cells.length){
+      const avail=H-110-y;
+      const total=cells.reduce((a,c)=>a+c.h,0),tallest=Math.max(...cells.map(c=>c.h));
+      let limit=Math.max(tallest,Math.ceil(total/NC)),cols=pack(cells,limit);
+      while(cols.length>NC&&limit<avail){limit=Math.min(avail,limit+12);cols=pack(cells,limit)}
+      const use=cols.slice(0,NC);
+      use.forEach((col,ci)=>{
+        const x=M+ci*(CW+GAP);let yy=y;
+        col.forEach(cl=>{drawCell(cl,x,yy);yy+=cl.h});
+        if(ci)g.fillStyle=LINE,g.fillRect(x-GAP/2,y,1,Math.max(...use.map(c=>c.reduce((a,b)=>a+b.h,0))));
+      });
+      cells=cols.slice(NC).flat();
+      if(cells.length){page();head(s,true)}
+    }
+  }
+  flush();
+  return pdfBlob(await Promise.all(out));
+}
+
+function buildWrongXlsx(){
+  const list=graded(),rows=[['학생','점수','번호','문제','학생 답','정답','메모']];
+  for(const s of list){const cn=counts(s.result);for(const i of s.result.items)if(i.v==='wrong')rows.push([s.name||'이름 없음',`${cn.correct}/${s.result.items.length}`,/^\d+$/.test(i.no)?+i.no:i.no,i.question,i.answer||'(빈칸)',i.right,i.note])}
+  const ms=missed(),agg=[['문제','정답','틀린 학생 수','틀린 학생']].concat(ms.map(m=>[m.q,m.right,m.who.length,m.who.join(', ')]));
+  const sc=[['학생','맞은 개수','문항 수','오답','확인 필요','점수(100점)']].concat(list.map(s=>{const cn=counts(s.result),n=s.result.items.length;return [s.name||'이름 없음',cn.correct,n,cn.wrong,cn.unsure,Math.round(cn.correct/n*100)]}));
+  return xlsxBlob([
+    {name:'오답 목록',cols:[12,8,7,22,18,22,26],rows},
+    {name:'많이 틀린 단어',cols:[22,22,12,40],rows:agg},
+    {name:'점수',cols:[12,10,9,8,10,12],rows:sc}
+  ]);
+}
+
+async function offer(btn,filename,make){
+  const old=btn.textContent;btn.disabled=true;btn.textContent='만드는 중…';
+  try{
+    const data=await make();
+    btn.textContent='저장 확인 중…';
+    await dl.save({filename,data});
+    btn.textContent='저장했어요';
+  }catch(e){
+    btn.textContent=e?.code==='declined'?'취소했어요':e?.code==='host_unavailable'?'이 앱에선 저장이 안 돼요':e?.code==='rate_limited'?'잠시 후 다시':'저장하지 못했어요';
+  }
+  setTimeout(()=>{btn.textContent=old;btn.disabled=false},2000);
+}
+const fileTag=()=>{const l=mode==='key'?testLabel():'';return (l?l.replace(/[^\p{L}\p{N} ._-]/gu,' ').replace(/\s+/g,' ').trim()+' ':'')+today()};
+$('#pdf').onclick=()=>dl&&offer($('#pdf'),`채점 결과 ${fileTag()}.pdf`,buildReport);
+$('#xls').onclick=()=>dl&&offer($('#xls'),`오답 목록 ${fileTag()}.xlsx`,async()=>buildWrongXlsx());
+
+addEventListener('claude:export',e=>e.detail.setRows('#list',sheets.filter(s=>s.result).flatMap(s=>s.result.items.map(i=>({'학생':s.name,'번호':i.no,'문제':i.question,'학생 답':i.answer,'판정':LBL[i.v],'정답':i.right,'메모':i.note})))));
+
+
+$('#libout').onclick=()=>{const d=window.__gem.db._all();const n=Object.keys(d.keys||{}).length;window.claude.use('downloads').then(x=>x.save({filename:`정답지 저장함 ${today()}.json`,data:JSON.stringify({app:'word-grader',v:1,data:d})}));libStat(`정답지 ${n}개를 파일로 백업했어요.`)};
+$('#libin').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const j=JSON.parse(await f.text());const d=j.data||j;window.__gem.db._merge({books:d.books,keys:d.keys});libStat(`백업에서 정답지 ${Object.keys(d.keys||{}).length}개를 불러왔어요.`)}catch{libStat('백업 파일을 읽지 못했어요.')}};
+setMode('key');
+}
+</script>
+<script>
+{
+const G=window.__gem,$=s=>document.querySelector(s);
+const k=$('#gkey'),sel=$('#gmodel'),msg=t=>$('#gmsg').textContent=t;
+const clean=s=>String(s).replace(/[^\w.\-]/g,'');
+const setOpts=list=>{const cur=G.getModel();if(!list.includes(cur))list.unshift(cur);sel.innerHTML=list.map(m=>`<option value="${clean(m)}">${clean(m)}</option>`).join('');sel.value=clean(cur)};
+setOpts(['gemini-3.8-flash']);
+$('#gremember').checked=G.remember();
+if(G.getKey()){k.value=G.getKey();$('#gemstat').textContent='· 키 있음';$('#gem').open=false}
+const apply=()=>G.setKey(k.value.trim(),$('#gremember').checked);
+k.addEventListener('input',apply);$('#gremember').onchange=apply;
+sel.onchange=()=>{G.setModel(sel.value);msg(`${sel.value} 모델로 채점해요.`)};
+$('#gcheck').onclick=async()=>{
+  apply();const key=G.getKey();if(!key){msg('키를 넣어 주세요.');return}
+  msg('확인 중…');$('#gcheck').disabled=true;
+  try{
+    const r=await fetch(G.API+'models?pageSize=1000',{headers:{'x-goog-api-key':key}});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(r.status===400||r.status===401||r.status===403?'키가 맞지 않아요.':(j.error?.message||r.status));
+    const list=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent'))
+      .map(m=>String(m.name).replace(/^models\//,''))
+      .filter(n=>/^gemini/.test(n)&&!/(embed|image|tts|audio|live|banana|robotics|computer)/i.test(n))
+      .sort((a,b)=>b.localeCompare(a,undefined,{numeric:true}));
+    if(!list.length)throw new Error('쓸 수 있는 Gemini 모델이 없어요.');
+    if(!list.includes(G.getModel()))G.setModel(list.find(n=>/flash/.test(n)&&!/(lite|preview|exp)/.test(n))||list[0]);
+    setOpts(list);$('#gemstat').textContent='· 키 확인됨';
+    msg(`키가 확인됐어요. ${G.getModel()} 모델로 채점해요. 글씨를 더 정확히 읽게 하려면 목록에서 더 큰 모델을 골라 보세요 (요금은 더 들어요).`);
+  }catch(e){msg('확인하지 못했어요: '+(e.message||e))}
+  $('#gcheck').disabled=false;
+};
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
