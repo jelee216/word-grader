@@ -1,6 +1,6 @@
 {
-  "name": "단어 시험 채점기",
-  "short_name": "단어 채점",
+  "name": "채점선생",
+  "short_name": "채점선생",
   "description": "손글씨 영어 단어 시험지를 사진으로 찍어 채점하는 앱",
   "lang": "ko",
   "start_url": "./",
