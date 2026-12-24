@@ -1,0 +1,17 @@
+{
+  "name": "단어 시험 채점기",
+  "short_name": "단어 채점",
+  "description": "손글씨 영어 단어 시험지를 사진으로 찍어 채점하는 앱",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1d4a3a",
+  "theme_color": "#1d4a3a",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
