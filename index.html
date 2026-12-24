@@ -111,6 +111,8 @@ details#bookbox summary{font-weight:600;cursor:pointer;min-height:28px}
         <div><label class="lbl" for="booksel">교재</label><select id="booksel"></select></div>
         <div><label class="lbl" for="unitsel">유닛</label><select id="unitsel" disabled><option value="">교재를 먼저 고르세요</option></select></div>
       </div>
+      <div class="row" style="margin-top:8px;justify-content:flex-end;flex-wrap:wrap"><button class="btn ghost small" id="unitren" disabled>유닛 이름 바꾸기</button><button class="btn ghost small" id="bookren" disabled>교재 이름 바꾸기</button></div>
+      <div class="row" id="renrow" hidden style="margin-top:8px"><input id="renin" class="field" aria-label="새 이름"><button class="btn small" id="renok">바꾸기</button><button class="btn ghost small" id="rencancel">취소</button></div>
       <div class="row" style="margin-top:8px;justify-content:flex-end;flex-wrap:wrap"><button class="btn ghost small" id="libout">저장함 파일로 백업</button><label class="btn ghost small" style="display:inline-flex;align-items:center;cursor:pointer">백업 불러오기<input type="file" id="libin" accept=".json,application/json" hidden></label><button class="btn ghost small" id="unitdel" disabled>유닛 삭제</button><button class="btn ghost small" id="bookdel" disabled>교재 삭제</button></div>
     </div>
 
@@ -409,7 +411,7 @@ async function handle(which,files){
           if(d0.numPages>8){
             $('#keyrow').hidden=true;$('#keyname').value='';saveLbl();
             const bb=$('#bookbox');bb.hidden=false;bb.open=true;
-            $('#bookname').value='';pickBook(f);
+            pickBook(f);
             bookStat(`${d0.numPages}쪽짜리 교재 정답지라서 여기로 옮겼어요. 나누는 방식과 교재 이름을 확인하고 '나눠서 저장'을 누르세요.`);
             bb.scrollIntoView({behavior:'smooth',block:'start'});
             upd();return;
@@ -508,13 +510,13 @@ function renderUnits(){
   us.disabled=!b;
   us.innerHTML=`<option value="">${!b?'교재를 먼저 고르세요':list.length?`유닛 고르기 (${list.length}개)`:'유닛이 없어요'}</option>`+list.map(k=>`<option value="${esc(k.id)}">${esc(k.unit)}${k.count?` · ${k.count}문항`:''}</option>`).join('');
   us.value=list.some(k=>k.id===cur)?cur:'';
-  $('#unitdel').disabled=!us.value;$('#bookdel').disabled=!b||b===LOOSE;
+  $('#unitdel').disabled=$('#unitren').disabled=!us.value;$('#bookdel').disabled=$('#bookren').disabled=!b||b===LOOSE;
 }
 function resetWarn(){for(const [id,t] of [['unitdel','유닛 삭제'],['bookdel','교재 삭제']]){const b=$('#'+id);b.classList.remove('warn');b.textContent=t}}
 $('#booksel').onchange=()=>{resetWarn();renderUnits()};
 $('#unitsel').onchange=()=>{
   resetWarn();
-  const k=keys.find(x=>x.id===$('#unitsel').value);$('#unitdel').disabled=!k;if(!k)return;
+  const k=keys.find(x=>x.id===$('#unitsel').value);$('#unitdel').disabled=$('#unitren').disabled=!k;if(!k)return;
   loadedId=k.id;
   const bt=books.find(b=>b.id===k.book)?.title;
   $('#key').value=k.text;$('#keyname').value=k.unit;
@@ -546,6 +548,38 @@ $('#keysave').onclick=async()=>{
   }catch{libStat('저장하지 못했어요. 잠시 후 다시 해 주세요.')}
   saveLbl();
 };
+/* 이름 바꾸기 */
+let renT=null;
+function openRen(kind){
+  const id=kind==='unit'?$('#unitsel').value:$('#booksel').value;
+  const cur=kind==='unit'?keys.find(x=>x.id===id)?.unit:books.find(x=>x.id===id)?.title;
+  if(!id||cur==null)return;
+  renT={kind,id};$('#renrow').hidden=false;$('#renin').value=cur;
+  $('#renin').placeholder=kind==='unit'?'새 유닛 이름':'새 교재 이름';
+  $('#renin').focus();$('#renin').select();
+}
+$('#unitren').onclick=()=>openRen('unit');
+$('#bookren').onclick=()=>openRen('book');
+$('#rencancel').onclick=()=>{renT=null;$('#renrow').hidden=true};
+$('#renin').addEventListener('keydown',e=>{if(e.key==='Enter')$('#renok').click();if(e.key==='Escape')$('#rencancel').click()});
+$('#renok').onclick=async()=>{
+  const name=$('#renin').value.trim();if(!renT||!name||!db)return;
+  const t=renT;$('#renok').disabled=true;
+  try{
+    if(t.kind==='unit'){
+      const k=keys.find(x=>x.id===t.id);if(!k)throw 0;
+      await db.doc('keys/'+k.id).set({id:k.id,book:k.book,unit:name,title:name,text:k.text,count:k.count,order:k.order,updated:Date.now()});
+      if(loadedId===k.id){$('#keyname').value=name;saveLbl()}
+      libStat(`유닛 이름을 "${name}"(으)로 바꿨어요.`);
+    }else{
+      const b=books.find(x=>x.id===t.id);if(!b)throw 0;
+      await db.doc('books/'+b.id).set({id:b.id,title:name,pages:b.pages,done:b.done,updated:Date.now()});
+      libStat(`교재 이름을 "${name}"(으)로 바꿨어요.`);
+    }
+    renT=null;$('#renrow').hidden=true;
+  }catch{libStat('이름을 바꾸지 못했어요. 다시 해 주세요.')}
+  $('#renok').disabled=false;
+};
 function twoStep(b,label){
   if(b.classList.contains('warn')){resetWarn();return true}
   resetWarn();b.classList.add('warn');b.textContent='정말 삭제?';
@@ -574,8 +608,9 @@ const fmt=it=>{const no=it.no.trim(),q=it.question.trim(),a=it.answer.trim();ret
 function addLog(h){const li=document.createElement('li');li.innerHTML=h;const l=$('#booklog');l.appendChild(li);l.scrollTop=l.scrollHeight}
 function pickBook(f){
   if(!isPdf(f)){$('#bookjob').hidden=false;bookStat('PDF 파일만 올릴 수 있어요.');return}
-  bookFile=f;$('#bookjob').hidden=false;
-  if(!$('#bookname').value.trim())$('#bookname').value=f.name.replace(/\.[^.]+$/,'').replace(/[_]+/g,' ').replace(/\s*(정답지|정답|해설|answer\s*keys?|answers?)\s*$/i,'').trim()||f.name;
+  if(bookRunning){bookStat('지금 읽는 교재가 끝난 뒤에 올려 주세요.');return}
+  bookFile=f;$('#bookjob').hidden=false;$('#booklog').innerHTML='';$('#bookbar').style.width='0';
+  $('#bookname').value=f.name.replace(/\.[^.]+$/,'').replace(/[_]+/g,' ').replace(/\s*(정답지|정답|해설|answer\s*keys?|answers?)\s*$/i,'').trim()||f.name;
   bookStat(`${f.name} 준비됐어요.`);updBook();
 }
 $('#bookfile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)pickBook(f)};
